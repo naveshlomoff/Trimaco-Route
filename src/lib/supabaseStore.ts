@@ -2,6 +2,7 @@ import { createClient } from '@supabase/supabase-js';
 import { SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from '../config';
 import { fromRow, toRow } from '../imports/invoice/stored';
 import type { ImportRequest, Shipment } from '../imports/model';
+import type { TaskPhoto } from './photos';
 import type { DaySummary, Store } from './store';
 import type { AdviceDecision, DayRow, Place, Profile, TaskRow, Worker } from './types';
 
@@ -16,6 +17,8 @@ function check<T>(res: Result<T>): T {
 }
 
 const PAGE = 1000; // PostgREST returns at most 1000 rows per request
+const PHOTOS = 'task-photos'; // private storage bucket
+const LINK_SECONDS = 6 * 60 * 60;
 
 async function fetchAll<T>(page: (from: number, to: number) => PromiseLike<Result<T[]>>): Promise<T[]> {
   const out: T[] = [];
@@ -230,6 +233,40 @@ export function createSupabaseStore(): Store {
           .order('decided_at', { ascending: false })
           .range(a, b),
       );
+    },
+
+    async listPhotos(from, to) {
+      const rows = await fetchAll<Omit<TaskPhoto, 'url'>>((a, b) =>
+        sb
+          .from('task_photos')
+          .select('*')
+          .gte('date', from)
+          .lte('date', to)
+          .order('date', { ascending: false })
+          .order('created_at')
+          .range(a, b),
+      );
+      if (!rows.length) return [];
+      const links = check(await sb.storage.from(PHOTOS).createSignedUrls(rows.map((r) => r.path), LINK_SECONDS));
+      const url = new Map(links.map((l) => [l.path, l.signedUrl]));
+      return rows.map((r) => ({ ...r, url: url.get(r.path) ?? '' }));
+    },
+
+    async addPhoto(date, taskKey, image) {
+      const path = `${date}/${crypto.randomUUID()}.jpg`;
+      check(await sb.storage.from(PHOTOS).upload(path, image, { contentType: 'image/jpeg' }));
+      const res = await sb.from('task_photos').insert({ date, task_key: taskKey, path }).select().single();
+      if (res.error) {
+        await sb.storage.from(PHOTOS).remove([path]);
+        throw new Error(res.error.message);
+      }
+      const link = check(await sb.storage.from(PHOTOS).createSignedUrl(path, LINK_SECONDS));
+      return { ...(res.data as Omit<TaskPhoto, 'url'>), url: link.signedUrl };
+    },
+
+    async deletePhoto(photo) {
+      check(await sb.from('task_photos').delete().eq('id', photo.id));
+      check(await sb.storage.from(PHOTOS).remove([photo.path]));
     },
   };
 }

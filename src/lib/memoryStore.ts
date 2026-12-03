@@ -5,6 +5,7 @@
 
 import type { StoredInvoice } from '../imports/invoice/stored';
 import type { ImportRequest, Shipment } from '../imports/model';
+import type { TaskPhoto } from './photos';
 import type { Store } from './store';
 import type { AdviceDecision, DayRow, Place, Profile, TaskRow, Worker } from './types';
 import { normalizeKey } from './text';
@@ -42,6 +43,7 @@ export function createMemoryStore(seed: MemorySeed): Store {
   const days = new Map<string, DayRow>();
   let tasks: TaskRow[] = [];
   let advice: AdviceDecision[] = [];
+  let photos: TaskPhoto[] = [];
   const importShipments: Shipment[] = (seed.imports ?? []).map((s) => ({ ...s, id: newId() }));
   const importRequests: ImportRequest[] = [];
   let importInvoices: StoredInvoice[] = seed.invoices ?? [];
@@ -194,6 +196,27 @@ export function createMemoryStore(seed: MemorySeed): Store {
       return advice
         .filter((a) => a.date >= from && a.date <= to)
         .sort((a, b) => b.date.localeCompare(a.date) || (b.decided_at ?? '').localeCompare(a.decided_at ?? ''));
+    },
+    async listPhotos(from, to) {
+      return photos
+        .filter((p) => p.date >= from && p.date <= to)
+        .sort((a, b) => b.date.localeCompare(a.date) || a.created_at.localeCompare(b.created_at));
+    },
+    async addPhoto(date, taskKey, image) {
+      const p: TaskPhoto = {
+        id: newId(),
+        date,
+        task_key: taskKey,
+        path: `${date}/${newId()}.jpg`,
+        created_by: me,
+        created_at: new Date().toISOString(),
+        url: URL.createObjectURL(image),
+      };
+      photos.push(p);
+      return p;
+    },
+    async deletePhoto(photo) {
+      photos = photos.filter((p) => p.id !== photo.id);
     },
   };
 }

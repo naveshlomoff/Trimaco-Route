@@ -4,6 +4,7 @@
 
 import type { StoredInvoice } from '../imports/invoice/stored';
 import type { ImportRequest, Shipment } from '../imports/model';
+import type { TaskPhoto } from './photos';
 import type { AdviceDecision, DayRow, Place, PlaceKind, Profile, Region, TaskRow, Worker } from './types';
 
 export interface NewPlace {
@@ -73,6 +74,12 @@ export interface Store {
    */
   recordAdvice(rows: AdviceDecision[], opts?: { keepExisting?: boolean }): Promise<void>;
   listAdvice(from: string, to: string): Promise<AdviceDecision[]>;
+
+  /** Photos added to tasks on days from `from` to `to`: newest day first, each day in the order they were added. */
+  listPhotos(from: string, to: string): Promise<TaskPhoto[]>;
+  /** Keeps a photo of the task with this key (see taskKeys). */
+  addPhoto(date: string, taskKey: string, image: Blob): Promise<TaskPhoto>;
+  deletePhoto(photo: TaskPhoto): Promise<void>;
 
   // Trimaco Imports
   listImportShipments(): Promise<Shipment[]>;

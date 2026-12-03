@@ -22,7 +22,7 @@ create table if not exists public.profiles (
 );
 alter table public.profiles drop constraint if exists profiles_role_check;
 alter table public.profiles add constraint profiles_role_check
-  check (role in ('admin', 'planner', 'pending', 'blocked'));
+  check (role in ('admin', 'planner', 'driver', 'pending', 'blocked'));
 
 create table if not exists public.workers (
   id text primary key,                          -- short latin id, e.g. 'aviv'
@@ -511,3 +511,68 @@ create policy "imports invoices insert" on public.import_invoices for insert to 
 drop policy if exists "imports invoices update" on public.import_invoices;
 create policy "imports invoices update" on public.import_invoices for update to authenticated
   using (public.can_imports() and source = 'upload') with check (public.can_imports() and source = 'upload');
+
+-- ============ Drivers and photos on tasks ============
+-- A driver (Yoav) sees the schedules, read only, and adds a photo to a task
+-- once it's done. Admins and planners see the photos.
+
+alter table public.profiles drop constraint if exists profiles_role_check;
+alter table public.profiles add constraint profiles_role_check
+  check (role in ('admin', 'planner', 'driver', 'pending', 'blocked'));
+
+create or replace function public.is_driver() returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.profiles where id = auth.uid() and role = 'driver');
+$$;
+revoke execute on function public.is_driver() from public, anon;
+grant execute on function public.is_driver() to authenticated;
+
+-- drivers read the schedules; they change nothing in them
+drop policy if exists "days driver read" on public.days;
+create policy "days driver read" on public.days for select to authenticated using (public.is_driver());
+drop policy if exists "tasks driver read" on public.tasks;
+create policy "tasks driver read" on public.tasks for select to authenticated using (public.is_driver());
+drop policy if exists "places driver read" on public.places;
+create policy "places driver read" on public.places for select to authenticated using (public.is_driver());
+drop policy if exists "workers driver read" on public.workers;
+create policy "workers driver read" on public.workers for select to authenticated using (public.is_driver());
+
+-- A day's tasks are rewritten on every save, so a photo points at the driver
+-- and the line as written (src/lib/photos.ts), not at the task's id.
+create table if not exists public.task_photos (
+  id uuid primary key default gen_random_uuid(),
+  date date not null,
+  task_key text not null,
+  path text not null unique,                    -- in the task-photos bucket
+  created_by uuid default auth.uid() references auth.users (id) on delete set null,
+  created_at timestamptz not null default now()
+);
+create index if not exists task_photos_date_idx on public.task_photos (date);
+
+grant select, insert, delete on public.task_photos to authenticated;
+revoke all on public.task_photos from anon;
+alter table public.task_photos enable row level security;
+drop policy if exists "photos read" on public.task_photos;
+create policy "photos read" on public.task_photos for select to authenticated
+  using (public.is_member() or public.is_driver());
+drop policy if exists "photos insert" on public.task_photos;
+create policy "photos insert" on public.task_photos for insert to authenticated
+  with check ((public.is_driver() or public.is_admin()) and created_by = auth.uid());
+drop policy if exists "photos delete" on public.task_photos;
+create policy "photos delete" on public.task_photos for delete to authenticated
+  using (created_by = auth.uid() or public.is_admin());
+
+-- The images: a private bucket, opened through links that expire.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('task-photos', 'task-photos', false, 5242880, array['image/jpeg'])
+on conflict (id) do nothing;
+
+drop policy if exists "task photos read" on storage.objects;
+create policy "task photos read" on storage.objects for select to authenticated
+  using (bucket_id = 'task-photos' and (public.is_member() or public.is_driver()));
+drop policy if exists "task photos upload" on storage.objects;
+create policy "task photos upload" on storage.objects for insert to authenticated
+  with check (bucket_id = 'task-photos' and (public.is_driver() or public.is_admin()));
+drop policy if exists "task photos delete" on storage.objects;
+create policy "task photos delete" on storage.objects for delete to authenticated
+  using (bucket_id = 'task-photos' and (owner_id = auth.uid()::text or public.is_admin()));

@@ -1,6 +1,7 @@
 export type Region = 'center' | 'tlv' | 'sharon' | 'jerusalem' | 'south' | 'north' | 'unknown';
 export type PlaceKind = 'hospital' | 'clinic' | 'customer' | 'city' | 'depot' | 'other';
-export type Role = 'admin' | 'planner' | 'pending' | 'blocked';
+/** 'driver': sees the schedules up to today and adds photos to their tasks, nothing else. */
+export type Role = 'admin' | 'planner' | 'driver' | 'pending' | 'blocked';
 
 export interface Worker {
   id: string;

@@ -99,6 +99,9 @@ export function Dashboard() {
             <a className="btn btn-primary btn-small" href="#/admin/drivers">
               ניצולת נהגים
             </a>
+            <a className="btn btn-primary btn-small" href="#/admin/photos">
+              תמונות
+            </a>
           </div>
           <div className="segmented">
             {RANGES.map((r) => (

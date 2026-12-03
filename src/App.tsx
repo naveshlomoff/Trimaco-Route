@@ -8,6 +8,7 @@ import { InvoiceCheck } from './imports/ui/InvoiceCheck';
 import { canUseImports, deviceCode, type Place, type Profile, type Worker } from './lib/types';
 import { Dashboard } from './ui/admin/Dashboard';
 import { Drivers } from './ui/admin/Drivers';
+import { PhotosBoard } from './ui/admin/PhotosBoard';
 import { ImportChat } from './ui/admin/ImportChat';
 import { Places } from './ui/admin/Places';
 import { Users } from './ui/admin/Users';
@@ -15,6 +16,7 @@ import { Savings } from './ui/admin/Savings';
 import { SavingsReport } from './ui/admin/SavingsReport';
 import { Week } from './ui/admin/Week';
 import { DayView } from './ui/DayView';
+import { DriverHome } from './ui/DriverHome';
 import { Home } from './ui/Home';
 import { Launcher } from './ui/Launcher';
 import { ROUTE_HOME } from './appContext';
@@ -46,7 +48,7 @@ export function App({ demo }: { demo: boolean }) {
   const load = useCallback(async () => {
     try {
       const p = await store().getProfile();
-      if (p && (p.role === 'admin' || p.role === 'planner')) {
+      if (p && (p.role === 'admin' || p.role === 'planner' || p.role === 'driver')) {
         const [w, pl] = await Promise.all([store().loadWorkers(), store().loadPlaces()]);
         setWorkers(w);
         setPlaces(pl);
@@ -161,13 +163,28 @@ function Shell({ path }: { path: string }) {
         )}
       </header>
       <main className="container">
-        {app === 'launcher' ? <Launcher /> : app === 'imports' ? importsRoute(path) : route(path, isAdmin)}
+        {app === 'launcher' ? (
+          <Launcher />
+        ) : app === 'imports' ? (
+          importsRoute(path)
+        ) : profile.role === 'driver' ? (
+          driverRoute(path)
+        ) : (
+          route(path, isAdmin)
+        )}
       </main>
       <footer className="app-footer muted small" dir="ltr">
         {title} · {BUILD_ID}
       </footer>
     </>
   );
+}
+
+/** A driver opens the schedules and adds photos, nothing else. */
+function driverRoute(path: string) {
+  const day = path.match(/^\/day\/(\d{4}-\d{2}-\d{2})$/);
+  if (day) return <DayView key={day[1]} date={day[1]} />;
+  return <DriverHome />;
 }
 
 function route(path: string, isAdmin: boolean) {
@@ -181,6 +198,7 @@ function route(path: string, isAdmin: boolean) {
   if (isAdmin && path === '/admin/savings') return <Savings />;
   if (isAdmin && path === '/admin/savings/report') return <SavingsReport />;
   if (isAdmin && path === '/admin/drivers') return <Drivers />;
+  if (isAdmin && path === '/admin/photos') return <PhotosBoard />;
   const week = path.match(/^\/admin\/week(?:\/(\d{4}-\d{2}-\d{2}))?$/);
   if (isAdmin && week) return <Week key={week[1] ?? 'now'} date={week[1]} />;
   return <Home />;
